@@ -5,7 +5,6 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
@@ -20,10 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -38,10 +34,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import com.german.wakeapp.ui.theme.*
 import kotlinx.coroutines.launch
 import kotlin.math.cos
-import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -78,12 +74,6 @@ class ChallengeActivity : ComponentActivity() {
 
         val challengeSequence = ChallengeCatalog.buildSequence(incomingTypes, rounds)
 
-        val ambientColor = when (challengeSequence.firstOrNull()) {
-            "TRACING" -> NeonGreen
-            "TEXT" -> NeonCyan
-            else -> PurplePrimary
-        }
-
         onBackPressedDispatcher.addCallback(this,
             object : androidx.activity.OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {}
@@ -91,30 +81,32 @@ class ChallengeActivity : ComponentActivity() {
         )
 
         setContent {
-            Surface(modifier = Modifier.fillMaxSize(), color = DarkBackground) {
-                val infinite = rememberInfiniteTransition(label = "bg")
-                val scale by infinite.animateFloat(
-                    initialValue = 0.8f, targetValue = 1.2f,
-                    animationSpec = infiniteRepeatable(tween(3000, easing = LinearEasing), RepeatMode.Reverse),
-                    label = "scale"
-                )
+            val settingsManager = remember { SettingsManager(this@ChallengeActivity) }
+            remember {
+                AppPalette.isLight = settingsManager.isLightMode()
+                AppPalette.applyTheme(ThemeManager(this@ChallengeActivity).getActive())
+                true
+            }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(ambientColor.copy(alpha = 0.25f), Color.Transparent),
-                                center = Offset(500f * scale, 500f * scale),
-                                radius = 1800f
-                            )
+            LaunchedEffect(AppPalette.isLight) {
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = AppPalette.isLight
+                controller.isAppearanceLightNavigationBars = AppPalette.isLight
+            }
+
+            WakeAppTheme(darkTheme = !AppPalette.isLight, accent = if (AppPalette.isDefaultTheme) null else AppPalette.accent) {
+                Surface(modifier = Modifier.fillMaxSize(), color = CleanBg) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(wakeAppGradient())
+                    ) {
+                        MultiRoundChallengeHost(
+                            challengeSequence = challengeSequence,
+                            difficulty = difficulty,
+                            onAllDone = { stopAndFinish(difficulty) }
                         )
-                ) {
-                    MultiRoundChallengeHost(
-                        challengeSequence = challengeSequence,
-                        difficulty = difficulty,
-                        onAllDone = { stopAndFinish(difficulty) }
-                    )
+                    }
                 }
             }
         }
@@ -203,32 +195,32 @@ class ChallengeActivity : ComponentActivity() {
 }
 
 @Composable
-fun ChallengeHeader(emoji: String, title: String, subtitle: String, accent: Color) {
+fun ChallengeHeader(emoji: String, title: String, subtitle: String, accent: Color = WakeBlue) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
-                .size(76.dp)
+                .size(72.dp)
                 .clip(CircleShape)
-                .background(accent.copy(alpha = 0.15f))
-                .border(2.dp, accent.copy(alpha = 0.6f), CircleShape),
+                .background(CleanSurface)
+                .border(1.5.dp, accent.copy(alpha = 0.65f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Text(emoji, fontSize = 36.sp)
+            Text(emoji, fontSize = 32.sp, color = CleanText)
         }
         Spacer(modifier = Modifier.height(14.dp))
         Text(
             text = title,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Black,
-            color = accent,
-            letterSpacing = 1.5.sp,
+            fontSize = 21.sp,
+            fontWeight = FontWeight.Bold,
+            color = CleanText,
+            letterSpacing = 0.6.sp,
             textAlign = TextAlign.Center
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = subtitle,
             fontSize = 14.sp,
-            color = TextWhite.copy(alpha = 0.7f),
+            color = CleanTextDim,
             textAlign = TextAlign.Center,
             lineHeight = 20.sp,
             modifier = Modifier.padding(horizontal = 16.dp)
@@ -237,23 +229,32 @@ fun ChallengeHeader(emoji: String, title: String, subtitle: String, accent: Colo
 }
 
 @Composable
-fun BigActionButton(text: String, enabled: Boolean, containerColor: Color, contentColor: Color, glowColor: Color, onClick: () -> Unit) {
+fun BigActionButton(
+    text: String,
+    enabled: Boolean,
+    containerColor: Color = CleanText,
+    contentColor: Color = CleanBg,
+    glowColor: Color = WakeBlue,
+    onClick: () -> Unit
+) {
     Button(
         enabled = enabled,
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp)
-            .shadow(if (enabled) 20.dp else 0.dp, RoundedCornerShape(20.dp), ambientColor = glowColor, spotColor = glowColor),
-        colors = ButtonDefaults.buttonColors(containerColor = containerColor, disabledContainerColor = SurfaceDark),
-        shape = RoundedCornerShape(20.dp)
+            .height(56.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = containerColor,
+            disabledContainerColor = CleanSurfaceVariant
+        ),
+        shape = RoundedCornerShape(16.dp)
     ) {
         Text(
             text = text,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Black,
-            color = if (enabled) contentColor else TextMuted,
-            letterSpacing = 1.sp
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (enabled) contentColor else CleanTextDim,
+            letterSpacing = 0.6.sp
         )
     }
 }
@@ -292,17 +293,17 @@ fun MultiRoundChallengeHost(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                    .padding(horizontal = 24.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 LinearProgressIndicator(
                     progress = { roundsDone.toFloat() / totalRounds },
-                    modifier = Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp)),
-                    color = AmberAccent,
-                    trackColor = SurfaceDark
+                    modifier = Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)),
+                    color = WakeBlue,
+                    trackColor = CleanSurfaceVariant
                 )
-                Text("$roundsDone / $totalRounds", color = TextWhite, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("$roundsDone / $totalRounds", color = CleanText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 if (autoDisableUsed) Text("🔓", fontSize = 16.sp)
             }
         }
@@ -313,6 +314,9 @@ fun MultiRoundChallengeHost(
                 when (currentType) {
                     "TRACING" -> TracingChallengeScreen(
                         difficulty = difficulty,
+                        onSuccess = { onRoundSuccess() }
+                    )
+                    "QR_CODE" -> QrChallengeScreen(
                         onSuccess = { onRoundSuccess() }
                     )
                     "TEXT", "MATH" -> StandardChallengeScreen(
@@ -367,23 +371,15 @@ fun StandardChallengeScreen(challengeType: String, difficulty: String, onSuccess
     }
 
     val targetText = remember { if (challengeType == "TEXT") phrases.random() else mathProblem.second }
-    val displayText = remember { if (challengeType == "TEXT") "\"$targetText\"" else mathProblem.first }
+    val displayText = remember { if (challengeType == "TEXT") targetText else mathProblem.first }
 
     var userInput by remember { mutableStateOf("") }
     var isError by remember { mutableStateOf(false) }
     val shakeOffset = remember { Animatable(0f) }
 
-    val infinite = rememberInfiniteTransition(label = "title")
-    val titleAlpha by infinite.animateFloat(
-        initialValue = 0.8f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "titleAlpha"
-    )
-
-    val accent = if (challengeType == "TEXT") NeonCyan else PurpleAccent
     val emoji = if (challengeType == "TEXT") "✎" else "∑"
-    val title = if (challengeType == "TEXT") "FRASE EXACTA" else "CÁLCULO MENTAL"
-    val subtitle = if (challengeType == "TEXT") "Escribe la secuencia exacta que ves abajo:" else "Resuelve el cálculo para silenciar la alarma:"
+    val title = if (challengeType == "TEXT") "Frase exacta" else "Cálculo mental"
+    val subtitle = if (challengeType == "TEXT") "Escribe el texto que ves abajo:" else "Resuelve el cálculo para silenciar la alarma:"
 
     Column(
         modifier = Modifier
@@ -395,30 +391,29 @@ fun StandardChallengeScreen(challengeType: String, difficulty: String, onSuccess
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        ChallengeHeader(emoji = emoji, title = title, subtitle = subtitle, accent = accent.copy(alpha = titleAlpha))
-        Spacer(modifier = Modifier.height(36.dp))
+        ChallengeHeader(emoji = emoji, title = title, subtitle = subtitle, accent = WakeBlue)
+        Spacer(modifier = Modifier.height(32.dp))
 
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(20.dp, RoundedCornerShape(28.dp), ambientColor = accent, spotColor = accent)
-                .border(2.dp, accent.copy(alpha = 0.8f), RoundedCornerShape(28.dp)),
-            colors = CardDefaults.cardColors(containerColor = CardBackground.copy(alpha = 0.9f)),
-            shape = RoundedCornerShape(28.dp)
+                .border(1.dp, CleanSurfaceVariant, RoundedCornerShape(22.dp)),
+            colors = CardDefaults.cardColors(containerColor = CleanSurface),
+            shape = RoundedCornerShape(22.dp)
         ) {
-            Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
                 Text(
                     text = displayText,
-                    fontSize = if (challengeType == "TEXT" && difficulty == "EXTREME") 16.sp else 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = NeonCyan,
+                    fontSize = if (challengeType == "TEXT" && difficulty == "EXTREME") 16.sp else 26.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = CleanText,
                     textAlign = TextAlign.Center,
                     lineHeight = 24.sp
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(28.dp))
 
         OutlinedTextField(
             value = userInput,
@@ -427,31 +422,34 @@ fun StandardChallengeScreen(challengeType: String, difficulty: String, onSuccess
             isError = isError,
             singleLine = difficulty != "EXTREME",
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = accent,
-                unfocusedBorderColor = CardBorder,
-                focusedTextColor = TextWhite,
-                unfocusedTextColor = TextWhite,
-                errorBorderColor = Color.Red,
-                focusedContainerColor = SurfaceDark.copy(alpha = 0.5f),
-                unfocusedContainerColor = SurfaceDark.copy(alpha = 0.5f)
+                focusedBorderColor = CleanText,
+                unfocusedBorderColor = CleanSurfaceVariant,
+                focusedTextColor = CleanText,
+                unfocusedTextColor = CleanText,
+                focusedLabelColor = CleanText,
+                unfocusedLabelColor = CleanTextDim,
+                cursorColor = WakeBlue,
+                errorBorderColor = WakeRed,
+                focusedContainerColor = CleanSurface,
+                unfocusedContainerColor = CleanSurface
             ),
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
         )
 
         if (isError) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Text("Respuesta incorrecta. Inténtalo de nuevo.", color = Color.Red, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(modifier = Modifier.height(10.dp))
+            Text("Respuesta incorrecta. Inténtalo de nuevo.", color = WakeRed, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
         }
 
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(28.dp))
 
         BigActionButton(
-            text = "DESACTIVAR ALARMA",
+            text = "Desactivar alarma",
             enabled = true,
-            containerColor = PurplePrimary,
-            contentColor = TextWhite,
-            glowColor = PurpleAccent,
+            containerColor = CleanText,
+            contentColor = CleanBg,
+            glowColor = WakeBlue,
             onClick = {
                 val success = if (challengeType == "TEXT") {
                     if (difficulty == "EXTREME") userInput.trim() == targetText.trim() else userInput.trim().equals(targetText.trim(), ignoreCase = true)
@@ -479,17 +477,17 @@ fun StandardChallengeScreen(challengeType: String, difficulty: String, onSuccess
 }
 
 enum class ShapeType(val title: String) {
-    CIRCLE("Círculo Neón"),
+    CIRCLE("Círculo"),
     TRIANGLE("Triángulo"),
     STAR("Estrella"),
     HEART("Corazón"),
-    WAVE("Onda Senoidal")
+    WAVE("Onda")
 }
 
 @Composable
 fun TracingChallengeScreen(difficulty: String, onSuccess: () -> Unit) {
     val haptic = LocalHapticFeedback.current
-    val currentShape = remember { ShapeType.values().random() }
+    val currentShape = remember { ShapeType.entries.random() }
     val userPathPoints = remember { mutableStateListOf<Offset>() }
     var coverageProgress by remember { mutableFloatStateOf(0f) }
 
@@ -510,12 +508,14 @@ fun TracingChallengeScreen(difficulty: String, onSuccess: () -> Unit) {
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(modifier = Modifier.height(8.dp))
-            ChallengeHeader(emoji = "⌖", title = "DELINEADO PRECISO", subtitle = "${tr("Traza la figura:")} ${tr(currentShape.title)}", accent = NeonGreen)
+            ChallengeHeader(emoji = "⌖", title = "Delineado", subtitle = "${tr("Traza la figura:")} ${tr(currentShape.title)}", accent = WakeBlue)
         }
 
         Box(
-            modifier = Modifier.size(300.dp).background(CardBackground.copy(alpha = 0.8f), RoundedCornerShape(28.dp))
-                .border(2.dp, NeonGreen.copy(alpha = 0.5f), RoundedCornerShape(28.dp)),
+            modifier = Modifier
+                .size(300.dp)
+                .background(CleanSurface, RoundedCornerShape(22.dp))
+                .border(1.dp, CleanSurfaceVariant, RoundedCornerShape(22.dp)),
             contentAlignment = Alignment.Center
         ) {
             Canvas(
@@ -547,33 +547,39 @@ fun TracingChallengeScreen(difficulty: String, onSuccess: () -> Unit) {
                         for (i in 1 until targetPoints.size) lineTo(targetPoints[i].x, targetPoints[i].y)
                     }
                 }
-                drawPath(targetPath, NeonGreen.copy(alpha = 0.35f), style = Stroke(requiredTolerance * 1.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                drawPath(targetPath, NeonCyan, style = Stroke(5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(targetPath, CleanSurfaceVariant, style = Stroke(requiredTolerance * 1.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(targetPath, CleanTextDim, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
 
                 if (userPathPoints.size > 1) {
                     val userPath = Path().apply {
                         moveTo(userPathPoints.first().x, userPathPoints.first().y)
                         for (i in 1 until userPathPoints.size) lineTo(userPathPoints[i].x, userPathPoints[i].y)
                     }
-                    drawPath(userPath, Color.Yellow, style = Stroke(10.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    drawPath(userPath, WakeBlue, style = Stroke(8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
             }
-            Text("${(coverageProgress * 100).toInt()}%", fontSize = 32.sp, fontWeight = FontWeight.Black, color = if (ready) NeonGreen else TextWhite.copy(alpha = 0.5f))
+            Text(
+                "${(coverageProgress * 100).toInt()}%",
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (ready) CleanText else CleanTextDim
+            )
         }
 
         Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             LinearProgressIndicator(
                 progress = { coverageProgress },
-                modifier = Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(8.dp)),
-                color = NeonGreen, trackColor = SurfaceDark
+                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                color = WakeBlue,
+                trackColor = CleanSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(22.dp))
             BigActionButton(
-                text = "DESACTIVAR ALARMA",
+                text = "Desactivar alarma",
                 enabled = ready,
-                containerColor = NeonGreen,
-                contentColor = Color.Black,
-                glowColor = NeonGreen,
+                containerColor = CleanText,
+                contentColor = CleanBg,
+                glowColor = WakeBlue,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onSuccess()

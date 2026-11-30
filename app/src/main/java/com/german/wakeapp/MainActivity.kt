@@ -97,8 +97,8 @@ object AppPalette {
 private fun themed(base: Color, fraction: Float): Color =
     if (AppPalette.isLight || AppPalette.isDefaultTheme) base else lerp(base, AppPalette.accent, fraction)
 
-private val DarkBaseBg            = Color(0xFF0B1220)
-private val DarkBaseSurface       = Color(0xFF141C2E)
+private val DarkBaseBg             = Color(0xFF0B1220)
+private val DarkBaseSurface        = Color(0xFF141C2E)
 private val DarkBaseSurfaceVariant = Color(0xFF1E2A42)
 
 val CleanBg: Color get() = if (AppPalette.isLight) Color(0xFFFFFFFF) else themed(DarkBaseBg, 0.06f)
@@ -113,6 +113,23 @@ val OnBgText = Color(0xFFFFFFFF)
 fun wakeAppGradient(): Brush = Brush.verticalGradient(
     listOf(CleanBg, WakeBlue.copy(alpha = 0.10f), Color(0xFF08080A))
 )
+
+class ShopPurchaseManager(context: Context) {
+    private val prefs = context.getSharedPreferences("wakeapp_shop_purchases", Context.MODE_PRIVATE)
+
+    fun isOwned(itemId: String): Boolean = prefs.getBoolean("owned_$itemId", false)
+
+    fun setOwned(itemId: String, owned: Boolean = true) {
+        prefs.edit().putBoolean("owned_$itemId", owned).apply()
+    }
+
+    fun getAllOwned(): Set<String> =
+        setOf("infinite_alarms", "extra_rounds", "extra_colors").filter { isOwned(it) }.toSet()
+
+    fun hasInfiniteAlarms(): Boolean = isOwned("infinite_alarms")
+    fun hasExtraRounds(): Boolean = isOwned("extra_rounds")
+    fun hasExtraColors(): Boolean = isOwned("extra_colors")
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -257,6 +274,138 @@ fun challengeAccent(type: String): Color = CleanText
 fun challengeEmoji(type: String): String = ChallengeCatalog.byId(type).emoji
 fun challengeTitle(type: String): String = tr(ChallengeCatalog.label(type))
 
+private fun challengeExplanationText(typeId: String): String = when (typeId) {
+    "MATH" -> "Resuelve la operación matemática que aparece en pantalla para demostrar que ya estás despierto y silenciar la alarma."
+    "TEXT" -> "Escribe exactamente la frase que se muestra en pantalla respetando los caracteres pedidos para completar el reto."
+    "TRACING" -> "Traza con el dedo sobre la figura guía en pantalla hasta cubrir el porcentaje requerido con precisión."
+    "QR_CODE" -> "Escanea cualquier código QR con la cámara del móvil para completar este minijuego.\n\nRECOMENDACIÓN: Coloca el QR fuera de la cama para obligarte a levantar el cuerpo."
+    else -> "Completa el desafío mostrado en pantalla para avanzar."
+}
+
+@Composable
+private fun ChallengeExclamationBadge(
+    isExpanded: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(18.dp)
+            .clip(CircleShape)
+            .background(if (isExpanded) WakeBlue else WakeBlue.copy(alpha = 0.16f))
+            .border(1.dp, WakeBlue.copy(alpha = 0.55f), CircleShape)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "?",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Black,
+            color = if (isExpanded) Color.White else WakeBlue,
+            lineHeight = 11.sp
+        )
+    }
+}
+
+@Composable
+private fun ChallengeDropdownPanel(
+    challengeType: ChallengeType?,
+    onClose: () -> Unit
+) {
+    AnimatedVisibility(
+        visible = challengeType != null,
+        enter = expandVertically(animationSpec = tween(180)) + fadeIn(animationSpec = tween(160)),
+        exit = shrinkVertically(animationSpec = tween(160)) + fadeOut(animationSpec = tween(140))
+    ) {
+        val current = challengeType ?: return@AnimatedVisibility
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(CleanSurfaceVariant.copy(alpha = 0.65f))
+                .border(1.dp, CleanSurfaceVariant, RoundedCornerShape(12.dp))
+                .padding(12.dp)
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${current.emoji} ${tr(current.label)}",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CleanText
+                    )
+                    Text(
+                        text = "✕",
+                        fontSize = 12.sp,
+                        color = CleanTextDim,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { onClose() }
+                            .padding(horizontal = 4.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = challengeExplanationText(current.id),
+                    fontSize = 12.sp,
+                    color = CleanTextDim,
+                    lineHeight = 17.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChallengeSelectorWithDropdown(
+    selectedId: String,
+    expandedType: ChallengeType?,
+    onSelect: (String) -> Unit,
+    onToggleInspect: (ChallengeType) -> Unit,
+    onCloseInspect: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            items(ChallengeCatalog.all, key = { it.id }) { type ->
+                val isSelected = selectedId == type.id
+                val isExpanded = expandedType?.id == type.id
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isSelected) CleanText else CleanSurfaceVariant)
+                        .clickable { onSelect(type.id) }
+                        .padding(start = 11.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${type.emoji} ${tr(type.label)}",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (isSelected) CleanBg else CleanText
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    ChallengeExclamationBadge(
+                        isExpanded = isExpanded,
+                        onClick = { onToggleInspect(type) }
+                    )
+                }
+            }
+        }
+        ChallengeDropdownPanel(
+            challengeType = expandedType,
+            onClose = onCloseInspect
+        )
+    }
+}
+
 data class AlarmColor(val id: String, val name: String, val color: Color)
 object AlarmColorCatalog {
     const val FREE_COUNT = 2
@@ -334,27 +483,43 @@ fun AnimatedBackground() {
 }
 
 @Composable
-fun AnonymousAvatar(size: Int = 40, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+fun AnonymousAvatar(
+    size: Int = 40,
+    equippedAvatarId: String? = null,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
     val context = LocalContext.current
     val avatarPrefs = remember { context.getSharedPreferences("wakeapp_jpg_avatars", Context.MODE_PRIVATE) }
-    val equippedId = avatarPrefs.getString("equipped_avatar", "avatar_0") ?: "avatar_0"
-    val resName = when (equippedId) { "avatar_0" -> "avatar0"; else -> equippedId.removePrefix("avatar_").let { "avatar$it" } }
+    val equippedId = equippedAvatarId ?: (avatarPrefs.getString("equipped_avatar", "avatar_0") ?: "avatar_0")
+    val resName = when (equippedId) {
+        "avatar_0" -> "avatar0"
+        else -> equippedId.removePrefix("avatar_").let { "avatar$it" }
+    }
     val resId = remember(resName) { context.resources.getIdentifier(resName, "drawable", context.packageName) }
 
-    Box(modifier = modifier.size(size.dp).clip(CircleShape).background(CleanSurface).border(1.dp, CleanSurfaceVariant, CircleShape).clickable(enabled = onClick != null) { onClick?.invoke() }, contentAlignment = Alignment.Center) {
+    Box(
+        modifier = modifier
+            .size(size.dp)
+            .clip(CircleShape)
+            .background(CleanSurface)
+            .border(1.dp, CleanSurfaceVariant, CircleShape)
+            .clickable(enabled = onClick != null) { onClick?.invoke() },
+        contentAlignment = Alignment.Center
+    ) {
         if (resId != 0) Image(painter = painterResource(id = resId), contentDescription = "Avatar", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         else Text("👤", fontSize = (size * 0.45f).sp)
     }
 }
 
 @Composable
-fun MainHeader(level: Int, xp: Int, onProfileClick: () -> Unit, onProClick: () -> Unit) {
+fun MainHeader(level: Int, xp: Int, equippedAvatarId: String, onProfileClick: () -> Unit, onProClick: () -> Unit) {
     val xpNeeded = StreakManager.xpForLevel(level)
     val xpProgress = (xp.toFloat() / xpNeeded).coerceIn(0f, 1f)
 
     Column(modifier = Modifier.fillMaxWidth().background(CleanBg.copy(alpha = 0.90f)).statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Row(modifier = Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            AnonymousAvatar(size = 38, onClick = onProfileClick)
+            AnonymousAvatar(size = 38, equippedAvatarId = equippedAvatarId, onClick = onProfileClick)
             Text("WakeApp", fontSize = 20.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.SansSerif, color = CleanText, letterSpacing = 0.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             Box(modifier = Modifier.clip(RoundedCornerShape(50)).border(1.dp, CleanSurfaceVariant, RoundedCornerShape(50)).clickable { onProClick() }.padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
                 Text("PRO", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = CleanTextDim, letterSpacing = 1.sp)
@@ -459,7 +624,6 @@ fun MainIntroClock(
     }
 }
 
-// CORRECCIÓN: Eliminado el saludo de buenos días/tardes/noches para evitar "cringe"
 @Composable
 fun WakeIntroAnimation(onFinished: () -> Unit) {
     var logoVisible by remember { mutableStateOf(false) }
@@ -467,8 +631,6 @@ fun WakeIntroAnimation(onFinished: () -> Unit) {
     var progress by remember { mutableFloatStateOf(0f) }
 
     val logoScale by animateFloatAsState(if (logoVisible) 1f else 0.4f, tween(1200, easing = FastOutSlowInEasing), label = "intro_logo_scale")
-    val logoAlpha by animateFloatAsState(if (logoVisible) 1f else 0f, tween(1000, easing = LinearEasing), label = "intro_logo_alpha")
-
     val subtitle = "Preparando tu WakeApp..."
 
     val animatedProgress by animateFloatAsState(
@@ -518,6 +680,9 @@ fun MainScreen() {
     val achievementManager = remember { AchievementManager(context) }
     val settingsManager = remember { SettingsManager(context) }
     val profileManager = remember { ProfileManager(context) }
+    val themeManager = remember { ThemeManager(context) }
+    val shopPurchaseManager = remember { ShopPurchaseManager(context) }
+    val avatarPrefs = remember { context.getSharedPreferences("wakeapp_jpg_avatars", Context.MODE_PRIVATE) }
 
     val onboardingPrefs = remember { context.getSharedPreferences("wakeapp_onboarding_prefs", Context.MODE_PRIVATE) }
     var currentStreak by remember { mutableIntStateOf(streakManager.getStreak()) }
@@ -525,6 +690,18 @@ fun MainScreen() {
     var currentLevel by remember { mutableIntStateOf(streakManager.getLevel()) }
     var currentXp by remember { mutableIntStateOf(streakManager.getXp()) }
     var alarms by remember { mutableStateOf(alarmRepository.loadAll()) }
+    var ownedShopItems by remember { mutableStateOf(shopPurchaseManager.getAllOwned()) }
+
+    var equippedAvatarId by remember {
+        mutableStateOf(
+            avatarPrefs.getString("equipped_avatar", null)
+                ?: profileManager.getEquipped(ProfileCategory.AVATAR)
+        )
+    }
+
+    val hasInfiniteAlarms = "infinite_alarms" in ownedShopItems
+    val hasExtraRounds = "extra_rounds" in ownedShopItems
+    val hasExtraColors = "extra_colors" in ownedShopItems
 
     var showTimePicker by remember { mutableStateOf(false) }
     var editingAlarm by remember { mutableStateOf<AlarmItem?>(null) }
@@ -532,7 +709,6 @@ fun MainScreen() {
     var showRewardsDialog by remember { mutableStateOf(false) }
     var showAlarmLimitDialog by remember { mutableStateOf(false) }
     var showProfileScreen by remember { mutableStateOf(false) }
-    var showSettingsPersonalization by remember { mutableStateOf(false) }
 
     var alarmPendingDelete by remember { mutableStateOf<AlarmItem?>(null) }
     var selectedChallengeType by remember { mutableStateOf("MATH") }
@@ -544,6 +720,7 @@ fun MainScreen() {
 
     var currentSection by remember { mutableStateOf(AppSection.ALARMS) }
     var rewardDialog by remember { mutableStateOf<RewardInfo?>(null) }
+    var purchasedItemAnimation by remember { mutableStateOf<ShopItem?>(null) }
     var isLoadingRewardedAd by remember { mutableStateOf(false) }
 
     var showIntroAnimation by remember {
@@ -594,6 +771,9 @@ fun MainScreen() {
                 }
                 currentStreak = streakManager.getStreak(); points = streakManager.getPoints()
                 currentLevel = streakManager.getLevel(); currentXp = streakManager.getXp()
+                ownedShopItems = shopPurchaseManager.getAllOwned()
+                equippedAvatarId = avatarPrefs.getString("equipped_avatar", null)
+                    ?: profileManager.getEquipped(ProfileCategory.AVATAR)
 
                 profileManager.updateBestStreak(); profileManager.refreshAutoUnlocks()
 
@@ -621,14 +801,34 @@ fun MainScreen() {
     fun performDelete(alarm: AlarmItem) { cancelAlarm(context, alarm); alarms = alarms.filter { it.id != alarm.id } }
     fun requestDelete(alarm: AlarmItem) { if (settingsManager.isConfirmDeleteEnabled()) alarmPendingDelete = alarm else performDelete(alarm) }
 
-    if (showSettingsPersonalization) {
-        SettingsPersonalizationScreen(settingsManager, profileManager, streakManager, onClose = { showSettingsPersonalization = false })
-        return
-    }
     if (showProfileScreen) {
-        ProfileScreen(profileManager, streakManager, achievementManager, points, currentLevel, currentXp, currentStreak, { showProfileScreen = false }, { cost ->
-            if (streakManager.spendPoints(cost)) { points = streakManager.getPoints(); achievementManager.checkShopBuyer() }
-        })
+        ProfileScreen(
+            profileManager = profileManager,
+            streakManager = streakManager,
+            ownedShopItems = ownedShopItems,
+            themeManager = themeManager,
+            equippedAvatarId = equippedAvatarId,
+            points = points,
+            level = currentLevel,
+            streak = currentStreak,
+            onClose = {
+                equippedAvatarId = avatarPrefs.getString("equipped_avatar", null)
+                    ?: profileManager.getEquipped(ProfileCategory.AVATAR)
+                showProfileScreen = false
+            },
+            onEquipAvatar = { avatarId ->
+                profileManager.setEquipped(ProfileCategory.AVATAR, avatarId)
+                avatarPrefs.edit().putString("equipped_avatar", avatarId).apply()
+                equippedAvatarId = avatarId
+                Toast.makeText(context, "Avatar equipado", Toast.LENGTH_SHORT).show()
+            },
+            onOpenShop = {
+                equippedAvatarId = avatarPrefs.getString("equipped_avatar", null)
+                    ?: profileManager.getEquipped(ProfileCategory.AVATAR)
+                showProfileScreen = false
+                currentSection = AppSection.SHOP
+            }
+        )
         return
     }
 
@@ -645,18 +845,24 @@ fun MainScreen() {
         Scaffold(
             containerColor = Color.Transparent,
             topBar = {
-                MainHeader(currentLevel, currentXp, onProfileClick = { showProfileScreen = true }, onProClick = { showSettingsPersonalization = true })
+                MainHeader(
+                    level = currentLevel,
+                    xp = currentXp,
+                    equippedAvatarId = equippedAvatarId,
+                    onProfileClick = { showProfileScreen = true },
+                    onProClick = { currentSection = AppSection.CUSTOMIZATION }
+                )
             },
             bottomBar = {
                 Column(modifier = Modifier.fillMaxWidth().background(CleanBg).navigationBarsPadding()) {
-                    WakeBottomBar(current = currentSection, onSelect = { if (it == AppSection.CUSTOMIZATION) showSettingsPersonalization = true else currentSection = it })
+                    WakeBottomBar(current = currentSection, onSelect = { currentSection = it })
                 }
             },
             floatingActionButton = {
                 if (currentSection == AppSection.ALARMS) {
                     FloatingActionButton(
                         onClick = {
-                            if (alarms.size >= 4 && !streakManager.hasInfiniteAlarms()) showAlarmLimitDialog = true
+                            if (alarms.size >= 4 && !hasInfiniteAlarms) showAlarmLimitDialog = true
                             else {
                                 val defaultDiff = onboardingPrefs.getString("default_difficulty", null) ?: settingsManager.getDefaultDifficulty()
                                 pendingSoundUri = null; pendingSoundName = null; selectedRounds = 1; selectedChallengeType = "MATH"; selectedColor = "DEFAULT"; selectedDifficulty = defaultDiff; showTimePicker = true
@@ -674,8 +880,77 @@ fun MainScreen() {
                     when (section) {
                         AppSection.ALARMS -> AlarmsSection(alarms, onToggle = { alarm, enabled -> alarms = alarms.map { if (it.id == alarm.id) it.copy(isEnabled = enabled) else it }; if (enabled) scheduleAlarm(context, alarm.copy(isEnabled = true)) else cancelAlarm(context, alarm) }, onDelete = { requestDelete(it) }, onEdit = { editingAlarm = it })
                         AppSection.PROGRESS -> ProgressSection(context, currentStreak, points, currentLevel, currentXp)
-                        AppSection.SHOP -> ShopSection(points, streakManager, profileManager, isLoadingRewardedAd, onWatchRewardedAd = { val act = context as? android.app.Activity; if (act != null && !isLoadingRewardedAd) loadAndShowRewardedAd(act, ADMOB_REWARDED_TEST_ID, 10000, { isLoadingRewardedAd = it }) { earnedCoins -> streakManager.addPoints(earnedCoins); points = streakManager.getPoints() } }, onBuy = { cost -> if (streakManager.spendPoints(cost)) points = streakManager.getPoints() })
-                        AppSection.CUSTOMIZATION -> { showSettingsPersonalization = true }
+                        AppSection.SHOP -> ShopSection(
+                            points = points,
+                            ownedItemIds = ownedShopItems,
+                            profileManager = profileManager,
+                            themeManager = themeManager,
+                            equippedAvatarId = equippedAvatarId,
+                            isLoadingAd = isLoadingRewardedAd,
+                            onWatchRewardedAd = {
+                                val act = context as? android.app.Activity
+                                if (act != null && !isLoadingRewardedAd) {
+                                    loadAndShowRewardedAd(act, ADMOB_REWARDED_TEST_ID, 10000, { isLoadingRewardedAd = it }) { earnedCoins ->
+                                        streakManager.addPoints(earnedCoins)
+                                        points = streakManager.getPoints()
+                                    }
+                                }
+                            },
+                            onBuyItem = { shopItem ->
+                                if (!shopPurchaseManager.isOwned(shopItem.id) && streakManager.spendPoints(shopItem.price)) {
+                                    shopPurchaseManager.setOwned(shopItem.id, true)
+                                    ownedShopItems = shopPurchaseManager.getAllOwned()
+                                    points = streakManager.getPoints()
+                                    achievementManager.checkShopBuyer()
+                                    purchasedItemAnimation = shopItem
+                                }
+                            },
+                            onBuyAvatar = { avatar ->
+                                val req = avatar.requirement as? UnlockRequirement.Purchase ?: return@ShopSection
+                                if (!profileManager.isUnlocked(avatar.id) && streakManager.spendPoints(req.price)) {
+                                    profileManager.unlock(avatar.id)
+                                    points = streakManager.getPoints()
+                                    achievementManager.checkShopBuyer()
+                                    purchasedItemAnimation = ShopItem(
+                                        id = avatar.id,
+                                        title = avatar.name,
+                                        description = "Avatar desbloqueado para equipar en tu perfil.",
+                                        price = req.price,
+                                        emoji = avatar.previewEmoji
+                                    )
+                                }
+                            },
+                            onEquipAvatar = { avatarId ->
+                                profileManager.setEquipped(ProfileCategory.AVATAR, avatarId)
+                                avatarPrefs.edit().putString("equipped_avatar", avatarId).apply()
+                                equippedAvatarId = avatarId
+                                Toast.makeText(context, "Avatar equipado", Toast.LENGTH_SHORT).show()
+                            },
+                            onBuyTheme = { theme ->
+                                if (!themeManager.isUnlocked(theme.id) && streakManager.spendPoints(theme.price)) {
+                                    themeManager.unlock(theme.id)
+                                    themeManager.setActive(theme.id)
+                                    AppPalette.applyTheme(theme)
+                                    points = streakManager.getPoints()
+                                    achievementManager.checkShopBuyer()
+                                    purchasedItemAnimation = ShopItem(
+                                        id = theme.id,
+                                        title = theme.name,
+                                        description = "Tema activado en tu app.",
+                                        price = theme.price,
+                                        emoji = theme.emoji
+                                    )
+                                }
+                            }
+                        )
+                        AppSection.CUSTOMIZATION -> {
+                            SettingsPersonalizationScreen(
+                                settingsManager = settingsManager,
+                                profileManager = profileManager,
+                                streakManager = streakManager,
+                                onNavigateToShop = { currentSection = AppSection.SHOP }
+                            )
+                        }
                     }
                 }
 
@@ -692,14 +967,14 @@ fun MainScreen() {
                             scheduleAlarm(context, newAlarm); profileManager.incrementAlarmsCreated(); showTimePicker = false; pendingSoundUri = null; pendingSoundName = null
                         },
                         selectedChallengeType, { selectedChallengeType = it }, selectedDifficulty, { selectedDifficulty = it }, selectedRounds, { selectedRounds = it },
-                        pendingSoundName, { soundPickerLauncher.launch(arrayOf("audio/*")) }, { pendingSoundUri = null; pendingSoundName = null }, selectedColor, { selectedColor = it }, streakManager, onGoToShop = { showTimePicker = false; currentSection = AppSection.SHOP }
+                        pendingSoundName, { soundPickerLauncher.launch(arrayOf("audio/*")) }, { pendingSoundUri = null; pendingSoundName = null }, selectedColor, { selectedColor = it }, hasExtraRounds = hasExtraRounds, hasExtraColors = hasExtraColors, onGoToShop = { showTimePicker = false; currentSection = AppSection.SHOP }
                     )
                 }
                 editingAlarm?.let { alarmToEdit ->
                     EditAlarmDialog(alarmToEdit, onDismiss = { editingAlarm = null }, onSave = { updatedAlarm ->
                         alarms = alarms.map { if (it.id == updatedAlarm.id) updatedAlarm else it }.sortedBy { it.hour * 60 + it.minute }
                         cancelAlarm(context, alarmToEdit); if (updatedAlarm.isEnabled) scheduleAlarm(context, updatedAlarm); editingAlarm = null
-                    }, onDelete = { val alarmToRemove = alarmToEdit; editingAlarm = null; requestDelete(alarmToRemove) }, streakManager, onGoToShop = { editingAlarm = null; currentSection = AppSection.SHOP })
+                    }, onDelete = { val alarmToRemove = alarmToEdit; editingAlarm = null; requestDelete(alarmToRemove) }, hasExtraRounds = hasExtraRounds, hasExtraColors = hasExtraColors, onGoToShop = { editingAlarm = null; currentSection = AppSection.SHOP })
                 }
                 if (showInfoDialog) InfoDialog { showInfoDialog = false }
                 if (showRewardsDialog) LevelRewardsDialog { showRewardsDialog = false }
@@ -722,6 +997,12 @@ fun MainScreen() {
                         dismissButton = { TextButton(onClick = { alarmPendingDelete = null }) { Text("Cancelar", color = CleanTextDim) } }
                     )
                 }
+                purchasedItemAnimation?.let { boughtItem ->
+                    PurchaseSuccessAnimationOverlay(
+                        item = boughtItem,
+                        onDismiss = { purchasedItemAnimation = null }
+                    )
+                }
                 rewardDialog?.let { info ->
                     if (info.achievements.isNotEmpty()) AchievementUnlockedOverlay(info, onDismiss = { currentLevel = streakManager.getLevel(); currentXp = streakManager.getXp(); points = streakManager.getPoints(); currentStreak = streakManager.getStreak(); rewardDialog = null })
                     else XpRewardDialog(info, onDismiss = { rewardDialog = null })
@@ -732,7 +1013,120 @@ fun MainScreen() {
 }
 
 @Composable
-fun EditAlarmDialog(alarm: AlarmItem, onDismiss: () -> Unit, onSave: (AlarmItem) -> Unit, onDelete: () -> Unit, streakManager: StreakManager, onGoToShop: (() -> Unit)? = null) {
+fun PurchaseSuccessAnimationOverlay(item: ShopItem, onDismiss: () -> Unit) {
+    var visible by remember { mutableStateOf(false) }
+
+    val badgeScale by animateFloatAsState(
+        targetValue = if (visible) 1f else 0.35f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+        label = "purchase_badge_scale"
+    )
+
+    val infinite = rememberInfiniteTransition(label = "purchase_glow_loop")
+    val ringScale by infinite.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "purchase_ring_scale"
+    )
+    val ringAlpha by infinite.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 0.65f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "purchase_ring_alpha"
+    )
+
+    LaunchedEffect(item.id) {
+        visible = true
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(CleanSurface)
+                .border(1.dp, WakeBlue.copy(alpha = 0.55f), RoundedCornerShape(24.dp))
+                .padding(28.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(modifier = Modifier.size(112.dp), contentAlignment = Alignment.Center) {
+                    Canvas(modifier = Modifier.fillMaxSize().scale(ringScale)) {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(WakeBlue.copy(alpha = ringAlpha), Color.Transparent),
+                                center = Offset(size.width / 2f, size.height / 2f),
+                                radius = size.minDimension / 2f
+                            )
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(82.dp)
+                            .scale(badgeScale)
+                            .clip(CircleShape)
+                            .background(WakeBlue.copy(alpha = 0.16f))
+                            .border(2.dp, WakeBlue, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(item.emoji, fontSize = 38.sp)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "COMPRA COMPLETADA",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = WakeBlue,
+                    letterSpacing = 1.8.sp
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = item.title,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = CleanText,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = item.description,
+                    fontSize = 13.sp,
+                    color = CleanTextDim,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(CleanSurfaceVariant)
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "✓ Activado · -${item.price} 🪙",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = CleanText
+                    )
+                }
+                Spacer(modifier = Modifier.height(24.dp))
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = CleanText, contentColor = CleanBg),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("¡Genial!", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EditAlarmDialog(alarm: AlarmItem, onDismiss: () -> Unit, onSave: (AlarmItem) -> Unit, onDelete: () -> Unit, hasExtraRounds: Boolean, hasExtraColors: Boolean, onGoToShop: (() -> Unit)? = null) {
     var hour by remember { mutableIntStateOf(alarm.hour) }
     var minute by remember { mutableIntStateOf(alarm.minute) }
     var color by remember { mutableStateOf(alarm.colorHex) }
@@ -740,7 +1134,7 @@ fun EditAlarmDialog(alarm: AlarmItem, onDismiss: () -> Unit, onSave: (AlarmItem)
     var label by remember { mutableStateOf(alarm.label ?: "") }
     var selectedType by remember { mutableStateOf(alarm.challengeTypes.firstOrNull() ?: "MATH") }
     var selectedDifficulty by remember { mutableStateOf(alarm.difficulty) }
-    val hasExtraRounds = streakManager.hasExtraRounds()
+    var expandedChallenge by remember { mutableStateOf<ChallengeType?>(null) }
     val maxRounds = if (hasExtraRounds) 10 else 4
 
     Dialog(onDismissRequest = onDismiss) {
@@ -761,11 +1155,15 @@ fun EditAlarmDialog(alarm: AlarmItem, onDismiss: () -> Unit, onSave: (AlarmItem)
                 Spacer(modifier = Modifier.height(20.dp))
                 Text("Minijuego", fontSize = 12.sp, color = CleanTextDim, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Start))
                 Spacer(modifier = Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(ChallengeCatalog.all) { type ->
-                        FilterChip(selected = selectedType == type.id, onClick = { selectedType = type.id }, label = { Text("${type.emoji} ${tr(type.label)}", fontSize = 13.sp, fontWeight = FontWeight.Medium) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = CleanText, selectedLabelColor = CleanBg, containerColor = CleanSurfaceVariant, labelColor = CleanText), border = null)
-                    }
-                }
+                ChallengeSelectorWithDropdown(
+                    selectedId = selectedType,
+                    expandedType = expandedChallenge,
+                    onSelect = { selectedType = it },
+                    onToggleInspect = { clicked ->
+                        expandedChallenge = if (expandedChallenge?.id == clicked.id) null else clicked
+                    },
+                    onCloseInspect = { expandedChallenge = null }
+                )
                 Spacer(modifier = Modifier.height(20.dp))
                 Text("Rondas", fontSize = 12.sp, color = CleanTextDim, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Start))
                 Spacer(modifier = Modifier.height(8.dp))
@@ -773,16 +1171,18 @@ fun EditAlarmDialog(alarm: AlarmItem, onDismiss: () -> Unit, onSave: (AlarmItem)
                     items((1..maxRounds).toList()) { r -> FilterChip(selected = rounds == r, onClick = { rounds = r }, label = { Text("$r", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = CleanText, selectedLabelColor = CleanBg, containerColor = CleanSurfaceVariant, labelColor = CleanText), border = null) }
                     if (!hasExtraRounds) { item(key = "more_rounds_lock") { FilterChip(selected = false, onClick = { onGoToShop?.invoke() }, label = { Text("+4 🔒", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }, colors = FilterChipDefaults.filterChipColors(containerColor = CleanSurfaceVariant.copy(alpha = 0.7f), labelColor = CleanTextDim), border = null) } }
                 }
-                Spacer(modifier = Modifier.height(20.dp))
-                Text("Dificultad", fontSize = 12.sp, color = CleanTextDim, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Start))
-                Spacer(modifier = Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    items(listOf("EASY", "MEDIUM", "HARD", "EXTREME")) { diff -> FilterChip(selected = selectedDifficulty == diff, onClick = { selectedDifficulty = diff }, label = { Text(diff, fontSize = 13.sp, fontWeight = FontWeight.Medium) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = CleanText, selectedLabelColor = CleanBg, containerColor = CleanSurfaceVariant, labelColor = CleanText), border = null) }
+                if (selectedType != "QR_CODE") {
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Text("Dificultad", fontSize = 12.sp, color = CleanTextDim, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Start))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        items(listOf("EASY", "MEDIUM", "HARD", "EXTREME")) { diff -> FilterChip(selected = selectedDifficulty == diff, onClick = { selectedDifficulty = diff }, label = { Text(diff, fontSize = 13.sp, fontWeight = FontWeight.Medium) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = CleanText, selectedLabelColor = CleanBg, containerColor = CleanSurfaceVariant, labelColor = CleanText), border = null) }
+                    }
                 }
                 Spacer(modifier = Modifier.height(20.dp))
                 Text("Color", fontSize = 12.sp, color = CleanTextDim, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Start))
                 Spacer(modifier = Modifier.height(10.dp))
-                ColorPickerRow(selectedId = color, allUnlocked = streakManager.hasExtraColors(), circleSize = 36, onSelect = { color = it }, onLockedClick = { onGoToShop?.invoke() })
+                ColorPickerRow(selectedId = color, allUnlocked = hasExtraColors, circleSize = 36, onSelect = { color = it }, onLockedClick = { onGoToShop?.invoke() })
                 Spacer(modifier = Modifier.height(26.dp))
                 Button(onClick = { val finalTypes = List(rounds) { selectedType }; onSave(alarm.copy(hour = hour, minute = minute, colorHex = color, challengeTypes = finalTypes, difficulty = selectedDifficulty, rounds = finalTypes.size, label = label.trim().ifBlank { null })) }, modifier = Modifier.fillMaxWidth().height(50.dp), colors = ButtonDefaults.buttonColors(containerColor = CleanText, contentColor = CleanBg), shape = RoundedCornerShape(14.dp)) { Text("Guardar Cambios", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
                 Spacer(modifier = Modifier.height(8.dp))
@@ -927,19 +1327,183 @@ fun EmptyState() {
 }
 
 @Composable
+private fun AlarmChallengeCornerBadge(
+    challengeType: String,
+    accentColor: Color,
+    isEnabled: Boolean
+) {
+    val iconTint = if (isEnabled) accentColor else CleanTextDim
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(iconTint.copy(alpha = 0.14f))
+            .border(1.dp, iconTint.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(18.dp)) {
+            val s = 1.65.dp.toPx()
+            val w = size.width
+            val h = size.height
+
+            when (challengeType) {
+                "QR_CODE" -> {
+                    val m = w * 0.34f
+                    val gap = w * 0.12f
+                    // Esquinas QR
+                    drawRect(
+                        color = iconTint,
+                        topLeft = Offset(0f, 0f),
+                        size = Size(m, m),
+                        style = Stroke(width = s)
+                    )
+                    drawRect(
+                        color = iconTint,
+                        topLeft = Offset(w - m, 0f),
+                        size = Size(m, m),
+                        style = Stroke(width = s)
+                    )
+                    drawRect(
+                        color = iconTint,
+                        topLeft = Offset(0f, h - m),
+                        size = Size(m, m),
+                        style = Stroke(width = s)
+                    )
+                    // Centro y módulos inferiores
+                    drawRect(
+                        color = iconTint,
+                        topLeft = Offset(m + gap, m + gap),
+                        size = Size(w * 0.16f, h * 0.16f)
+                    )
+                    drawRect(
+                        color = iconTint,
+                        topLeft = Offset(w - m, h - m),
+                        size = Size(m * 0.52f, m * 0.52f)
+                    )
+                    drawRect(
+                        color = iconTint,
+                        topLeft = Offset(w - m * 0.45f, h - m * 0.45f),
+                        size = Size(m * 0.45f, m * 0.45f)
+                    )
+                }
+
+                "TRACING" -> {
+                    // Curva guía para delinear + trazo marcado
+                    val guidePath = Path().apply {
+                        moveTo(w * 0.12f, h * 0.72f)
+                        cubicTo(w * 0.28f, h * 0.14f, w * 0.55f, h * 0.88f, w * 0.88f, h * 0.28f)
+                    }
+                    drawPath(
+                        path = guidePath,
+                        color = iconTint,
+                        style = Stroke(width = s * 1.15f, cap = StrokeCap.Round)
+                    )
+                    drawCircle(
+                        color = iconTint,
+                        radius = w * 0.11f,
+                        center = Offset(w * 0.88f, h * 0.28f)
+                    )
+                }
+
+                "TEXT" -> {
+                    // Hoja/líneas de escritura
+                    drawRoundRect(
+                        color = iconTint,
+                        topLeft = Offset(w * 0.14f, h * 0.12f),
+                        size = Size(w * 0.72f, h * 0.76f),
+                        cornerRadius = CornerRadius(2.5.dp.toPx()),
+                        style = Stroke(width = s)
+                    )
+                    drawLine(
+                        color = iconTint,
+                        start = Offset(w * 0.28f, h * 0.36f),
+                        end = Offset(w * 0.72f, h * 0.36f),
+                        strokeWidth = s,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = iconTint,
+                        start = Offset(w * 0.28f, h * 0.54f),
+                        end = Offset(w * 0.72f, h * 0.54f),
+                        strokeWidth = s,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = iconTint,
+                        start = Offset(w * 0.28f, h * 0.70f),
+                        end = Offset(w * 0.56f, h * 0.70f),
+                        strokeWidth = s,
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                else -> {
+                    // MATH: cuadrícula / símbolos matemáticos (+ / =)
+                    drawRoundRect(
+                        color = iconTint,
+                        topLeft = Offset(w * 0.12f, h * 0.12f),
+                        size = Size(w * 0.76f, h * 0.76f),
+                        cornerRadius = CornerRadius(3.dp.toPx()),
+                        style = Stroke(width = s)
+                    )
+                    // Signo + arriba-izq
+                    drawLine(
+                        color = iconTint,
+                        start = Offset(w * 0.24f, h * 0.34f),
+                        end = Offset(w * 0.42f, h * 0.34f),
+                        strokeWidth = s,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = iconTint,
+                        start = Offset(w * 0.33f, h * 0.25f),
+                        end = Offset(w * 0.33f, h * 0.43f),
+                        strokeWidth = s,
+                        cap = StrokeCap.Round
+                    )
+                    // Signo = abajo-der
+                    drawLine(
+                        color = iconTint,
+                        start = Offset(w * 0.56f, h * 0.62f),
+                        end = Offset(w * 0.76f, h * 0.62f),
+                        strokeWidth = s,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = iconTint,
+                        start = Offset(w * 0.56f, h * 0.74f),
+                        end = Offset(w * 0.76f, h * 0.74f),
+                        strokeWidth = s,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun AlarmCard(alarm: AlarmItem, onToggle: (Boolean) -> Unit, onDelete: () -> Unit, onClick: () -> Unit) {
     val accentColor = getAlarmColor(alarm.colorHex, WakeBlue)
     val timeFormatted = String.format("%02d:%02d", alarm.hour, alarm.minute)
-    val typeLabel = remember(alarm.challengeTypes, AppLang.language) { challengeTitle(alarm.challengeTypes.firstOrNull() ?: "MATH") }
+    val firstType = alarm.challengeTypes.firstOrNull() ?: "MATH"
+    val typeLabel = remember(alarm.challengeTypes, AppLang.language) { challengeTitle(firstType) }
     Card(modifier = Modifier.fillMaxWidth().border(1.dp, CleanSurfaceVariant.copy(alpha = 0.7f), RoundedCornerShape(18.dp)).clickable { onClick() }, colors = CardDefaults.cardColors(containerColor = CleanSurface.copy(alpha = 0.94f)), shape = RoundedCornerShape(18.dp)) {
         Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             Box(modifier = Modifier.width(4.dp).fillMaxHeight().background(if (alarm.isEnabled) accentColor else CleanSurfaceVariant))
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.Top) {
+                AlarmChallengeCornerBadge(
+                    challengeType = firstType,
+                    accentColor = accentColor,
+                    isEnabled = alarm.isEnabled
+                )
+                Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(text = timeFormatted, fontSize = 38.sp, fontWeight = FontWeight.Light, color = if (alarm.isEnabled) CleanText else CleanTextDim, letterSpacing = (-1).sp)
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("$typeLabel · ${alarm.difficulty}", fontSize = 12.5.sp, color = CleanTextDim, fontWeight = FontWeight.Medium)
+                        val metaText = if (firstType == "QR_CODE") typeLabel else "$typeLabel · ${alarm.difficulty}"
+                        Text(metaText, fontSize = 12.5.sp, color = CleanTextDim, fontWeight = FontWeight.Medium)
                         if (alarm.rounds > 1) Text(" · ${alarm.rounds} ${tr("rondas")}", fontSize = 12.5.sp, color = CleanTextDim)
                     }
                     if (!alarm.label.isNullOrBlank()) {
@@ -1060,12 +1624,12 @@ fun CustomTimePickerDialog(
     initialHour: Int, initialMinute: Int, onDismiss: () -> Unit, onConfirm: (Int, Int, String?) -> Unit,
     selectedChallengeType: String, onChallengeTypeSelected: (String) -> Unit, selectedDifficulty: String, onDifficultySelected: (String) -> Unit,
     selectedRounds: Int, onRoundsChange: (Int) -> Unit, soundName: String?, onPickSound: () -> Unit, onClearSound: () -> Unit,
-    selectedColor: String, onColorSelected: (String) -> Unit, streakManager: StreakManager, onGoToShop: (() -> Unit)? = null
+    selectedColor: String, onColorSelected: (String) -> Unit, hasExtraRounds: Boolean, hasExtraColors: Boolean, onGoToShop: (() -> Unit)? = null
 ) {
     var selectedHour by remember { mutableIntStateOf(initialHour) }
     var selectedMinute by remember { mutableIntStateOf(initialMinute) }
     var alarmLabel by remember { mutableStateOf("") }
-    val hasExtraRounds = streakManager.hasExtraRounds()
+    var expandedChallenge by remember { mutableStateOf<ChallengeType?>(null) }
     val maxRounds = if (hasExtraRounds) 10 else 4
 
     AlertDialog(
@@ -1083,9 +1647,15 @@ fun CustomTimePickerDialog(
                 Spacer(modifier = Modifier.height(20.dp))
                 Text("Minijuego", fontSize = 12.sp, color = CleanTextDim, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Start))
                 Spacer(modifier = Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(ChallengeCatalog.all) { type -> FilterChip(selected = selectedChallengeType == type.id, onClick = { onChallengeTypeSelected(type.id) }, label = { Text("${type.emoji} ${tr(type.label)}", fontSize = 13.sp, fontWeight = FontWeight.Medium) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = CleanText, selectedLabelColor = CleanBg, containerColor = CleanSurfaceVariant, labelColor = CleanText), border = null) }
-                }
+                ChallengeSelectorWithDropdown(
+                    selectedId = selectedChallengeType,
+                    expandedType = expandedChallenge,
+                    onSelect = onChallengeTypeSelected,
+                    onToggleInspect = { clicked ->
+                        expandedChallenge = if (expandedChallenge?.id == clicked.id) null else clicked
+                    },
+                    onCloseInspect = { expandedChallenge = null }
+                )
                 Spacer(modifier = Modifier.height(20.dp))
                 Text("Rondas", fontSize = 12.sp, color = CleanTextDim, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Start))
                 Spacer(modifier = Modifier.height(8.dp))
@@ -1093,16 +1663,18 @@ fun CustomTimePickerDialog(
                     items((1..maxRounds).toList()) { r -> FilterChip(selected = selectedRounds == r, onClick = { onRoundsChange(r) }, label = { Text("$r", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = CleanText, selectedLabelColor = CleanBg, containerColor = CleanSurfaceVariant, labelColor = CleanText), border = null) }
                     if (!hasExtraRounds) { item(key = "more_rounds_lock") { FilterChip(selected = false, onClick = { onGoToShop?.invoke() }, label = { Text("+4 🔒", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }, colors = FilterChipDefaults.filterChipColors(containerColor = CleanSurfaceVariant.copy(alpha = 0.7f), labelColor = CleanTextDim), border = null) } }
                 }
-                Spacer(modifier = Modifier.height(20.dp))
-                Text("Dificultad", fontSize = 12.sp, color = CleanTextDim, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Start))
-                Spacer(modifier = Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    items(listOf("EASY", "MEDIUM", "HARD", "EXTREME")) { diff -> FilterChip(selected = selectedDifficulty == diff, onClick = { onDifficultySelected(diff) }, label = { Text(diff, fontSize = 13.sp, fontWeight = FontWeight.Medium) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = CleanText, selectedLabelColor = CleanBg, containerColor = CleanSurfaceVariant, labelColor = CleanText), border = null) }
+                if (selectedChallengeType != "QR_CODE") {
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Text("Dificultad", fontSize = 12.sp, color = CleanTextDim, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Start))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        items(listOf("EASY", "MEDIUM", "HARD", "EXTREME")) { diff -> FilterChip(selected = selectedDifficulty == diff, onClick = { onDifficultySelected(diff) }, label = { Text(diff, fontSize = 13.sp, fontWeight = FontWeight.Medium) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = CleanText, selectedLabelColor = CleanBg, containerColor = CleanSurfaceVariant, labelColor = CleanText), border = null) }
+                    }
                 }
                 Spacer(modifier = Modifier.height(20.dp))
                 Text("Color de la Alarma", fontSize = 12.sp, color = CleanTextDim, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Start))
                 Spacer(modifier = Modifier.height(10.dp))
-                ColorPickerRow(selectedId = selectedColor, allUnlocked = streakManager.hasExtraColors(), circleSize = 38, onSelect = onColorSelected, onLockedClick = { onGoToShop?.invoke() })
+                ColorPickerRow(selectedId = selectedColor, allUnlocked = hasExtraColors, circleSize = 38, onSelect = onColorSelected, onLockedClick = { onGoToShop?.invoke() })
                 Spacer(modifier = Modifier.height(20.dp))
                 Text("Sonido", fontSize = 12.sp, color = CleanTextDim, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Start))
                 Spacer(modifier = Modifier.height(8.dp))
@@ -1200,55 +1772,597 @@ fun cancelAlarm(context: Context, alarm: AlarmItem) {
     alarmManager.cancel(pendingIntent)
 }
 
-private data class JpgAvatarShopItem(val id: String, val resName: String, val title: String, val price: Int, val accent: Color)
-private val JpgAvatarCatalog = listOf(
-    JpgAvatarShopItem("avatar_0", "avatar0", "Por defecto", 0, Color(0xFF90A4AE)),
-    JpgAvatarShopItem("avatar_1", "avatar1", "Caballero", 250, Color(0xFF42A5F5)),
-    JpgAvatarShopItem("avatar_2", "avatar2", "Eclipse", 300, Color(0xFF26C6DA)),
-    JpgAvatarShopItem("avatar_3", "avatar3", "Británico gordo", 350, Color(0xFF66BB6A)),
-    JpgAvatarShopItem("avatar_4", "avatar4", "Julius", 400, Color(0xFFFFCA28))
-)
+data class ShopItem(val id: String, val title: String, val description: String, val price: Int, val emoji: String)
 
-private data class ShopItem(val id: String, val title: String, val description: String, val price: Int, val emoji: String)
+private enum class ShopCategory(val title: String, val emoji: String) {
+    ALL("Todo", "✨"),
+    UPGRADES("Mejoras", "⚡"),
+    AVATARS("Avatares", "🖼️"),
+    THEMES("Temas", "🎨")
+}
 
 @Composable
-fun ShopSection(points: Int, streakManager: StreakManager, profileManager: ProfileManager, isLoadingAd: Boolean, onWatchRewardedAd: () -> Unit, onBuy: (Int) -> Unit) {
-    val shopItems = listOf(
-        ShopItem("infinite_alarms", "Alarmas Infinitas", "Crea todas las alarmas que quieras.", 500, "⏰"),
-        ShopItem("extra_rounds", "Rondas Extra", "Aumenta el límite de rondas por alarma a 10.", 400, "🔁"),
-        ShopItem("extra_colors", "Colores Desbloqueados", "Desbloquea todos los colores de alarma.", 300, "🎨")
-    )
-    LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp), contentPadding = PaddingValues(top = 20.dp, bottom = 100.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
-            Text("Tienda", fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = OnBgText)
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) { Text("Tus Puntos: ", fontSize = 15.sp, color = CleanTextDim); Text("$points 🪙", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = CleanText) }
+private fun ShopSectionBanner(title: String, emoji: String, countText: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(emoji, fontSize = 16.sp)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = title.uppercase(),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = CleanTextDim,
+                letterSpacing = 1.4.sp
+            )
         }
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = CleanSurface), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().border(1.dp, CleanSurfaceVariant, RoundedCornerShape(18.dp))) {
-                Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("🎁 Anuncio Diario", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = CleanText)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text("Mira un video y gana 50 monedas.", fontSize = 13.sp, color = CleanTextDim)
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Button(onClick = onWatchRewardedAd, enabled = !isLoadingAd, colors = ButtonDefaults.buttonColors(containerColor = WakeBlue, contentColor = CleanText), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(46.dp)) { Text(if (isLoadingAd) "Cargando..." else "Ver Anuncio (+50 🪙)", fontWeight = FontWeight.SemiBold) }
+        Text(
+            text = countText,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = CleanTextDim
+        )
+    }
+}
+
+@Composable
+private fun ShopAdCard(isLoadingAd: Boolean, onWatchRewardedAd: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                Brush.horizontalGradient(
+                    listOf(
+                        CleanSurface,
+                        WakeBlue.copy(alpha = 0.16f),
+                        CleanSurface
+                    )
+                )
+            )
+            .border(1.dp, WakeBlue.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+            .padding(18.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(WakeBlue.copy(alpha = 0.18f))
+                    .border(1.dp, WakeBlue.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("🎁", fontSize = 24.sp)
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Anuncio de recompensa",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = CleanText
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Mira un vídeo corto y suma monedas extra.",
+                    fontSize = 12.sp,
+                    color = CleanTextDim,
+                    lineHeight = 16.sp
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(
+                    onClick = onWatchRewardedAd,
+                    enabled = !isLoadingAd,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = WakeBlue,
+                        contentColor = Color.White,
+                        disabledContainerColor = CleanSurfaceVariant,
+                        disabledContentColor = CleanTextDim
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.height(38.dp)
+                ) {
+                    Text(
+                        text = if (isLoadingAd) "Cargando anuncio..." else "▶  Ver anuncio",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
-        items(shopItems) { item ->
-            var isOwned by remember { mutableStateOf(false) }
-            if (item.id == "infinite_alarms") isOwned = streakManager.hasInfiniteAlarms()
-            if (item.id == "extra_rounds") isOwned = streakManager.hasExtraRounds()
-            if (item.id == "extra_colors") isOwned = streakManager.hasExtraColors()
+    }
+}
 
-            Card(colors = CardDefaults.cardColors(containerColor = CleanSurface), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().border(1.dp, CleanSurfaceVariant, RoundedCornerShape(16.dp))) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(item.emoji, fontSize = 32.sp); Spacer(modifier = Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f)) { Text(item.title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = CleanText); Text(item.description, fontSize = 12.5.sp, color = CleanTextDim) }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    if (isOwned) { Text("Comprado", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = CleanTextDim) }
-                    else { Button(onClick = { onBuy(item.price) }, enabled = points >= item.price, colors = ButtonDefaults.buttonColors(containerColor = CleanText, contentColor = CleanBg, disabledContainerColor = CleanSurfaceVariant, disabledContentColor = CleanTextDim), shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) { Text("${item.price} 🪙", fontSize = 13.sp, fontWeight = FontWeight.Bold) } }
+@Composable
+private fun ShopUpgradeCard(
+    item: ShopItem,
+    isOwned: Boolean,
+    points: Int,
+    onBuyItem: (ShopItem) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(CleanSurface)
+            .border(
+                1.dp,
+                if (isOwned) WakeBlue.copy(alpha = 0.4f) else CleanSurfaceVariant,
+                RoundedCornerShape(18.dp)
+            )
+            .padding(16.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(CleanSurfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(item.emoji, fontSize = 24.sp)
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(item.title, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = CleanText)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(item.description, fontSize = 12.sp, color = CleanTextDim, lineHeight = 16.sp)
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            if (isOwned) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(WakeBlue.copy(alpha = 0.16f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text("✓ Activo", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = WakeBlue)
                 }
+            } else {
+                Button(
+                    onClick = { onBuyItem(item) },
+                    enabled = points >= item.price,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CleanText,
+                        contentColor = CleanBg,
+                        disabledContainerColor = CleanSurfaceVariant,
+                        disabledContentColor = CleanTextDim
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Text("${item.price} 🪙", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShopAvatarCard(
+    avatar: ProfileItem,
+    unlocked: Boolean,
+    isEquipped: Boolean,
+    points: Int,
+    onBuyAvatar: (ProfileItem) -> Unit,
+    onEquipAvatar: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val price = (avatar.requirement as? UnlockRequirement.Purchase)?.price ?: 0
+    val resName = if (avatar.id == "avatar_0") "avatar0" else "avatar${avatar.id.removePrefix("avatar_")}"
+    val resId = remember(resName) { context.resources.getIdentifier(resName, "drawable", context.packageName) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(CleanSurface)
+            .border(
+                1.dp,
+                if (isEquipped) WakeBlue else CleanSurfaceVariant,
+                RoundedCornerShape(18.dp)
+            )
+            .padding(14.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(CleanSurfaceVariant)
+                    .border(
+                        1.5.dp,
+                        if (isEquipped) WakeBlue else avatar.primaryColor.copy(alpha = 0.5f),
+                        CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (resId != 0) {
+                    Image(
+                        painter = painterResource(id = resId),
+                        contentDescription = avatar.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Text(avatar.previewEmoji, fontSize = 24.sp)
+                }
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(avatar.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = CleanText)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = when {
+                        isEquipped -> "Equipado en tu perfil"
+                        unlocked -> "Listo para equipar"
+                        avatar.requirement is UnlockRequirement.Free -> "Incluido"
+                        else -> "Avatar de colección"
+                    },
+                    fontSize = 12.sp,
+                    color = CleanTextDim
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            when {
+                isEquipped -> {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(WakeBlue.copy(alpha = 0.16f))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("✓ Equipado", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = WakeBlue)
+                    }
+                }
+                unlocked -> {
+                    Button(
+                        onClick = { onEquipAvatar(avatar.id) },
+                        colors = ButtonDefaults.buttonColors(containerColor = WakeBlue, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text("Equipar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                else -> {
+                    Button(
+                        onClick = { onBuyAvatar(avatar) },
+                        enabled = points >= price,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CleanText,
+                            contentColor = CleanBg,
+                            disabledContainerColor = CleanSurfaceVariant,
+                            disabledContentColor = CleanTextDim
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text("$price 🪙", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShopThemeCard(
+    theme: AppTheme,
+    unlocked: Boolean,
+    isActive: Boolean,
+    points: Int,
+    onApplyTheme: (AppTheme) -> Unit,
+    onBuyTheme: (AppTheme) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(CleanSurface)
+            .border(
+                1.dp,
+                if (isActive) theme.primary else CleanSurfaceVariant,
+                RoundedCornerShape(18.dp)
+            )
+            .padding(16.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(theme.primary, theme.primary.copy(alpha = 0.45f))
+                        )
+                    )
+                    .border(1.5.dp, CleanText.copy(alpha = 0.2f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(theme.emoji, fontSize = 18.sp)
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(theme.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = CleanText)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = when {
+                        isActive -> "Tema aplicado ahora mismo"
+                        unlocked -> "Desbloqueado"
+                        else -> "Estilo visual de acento"
+                    },
+                    fontSize = 12.sp,
+                    color = CleanTextDim
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            when {
+                isActive -> {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(theme.primary.copy(alpha = 0.2f))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("✓ Activo", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (theme.primary == CleanText) WakeBlue else theme.primary)
+                    }
+                }
+                unlocked -> {
+                    Button(
+                        onClick = { onApplyTheme(theme) },
+                        colors = ButtonDefaults.buttonColors(containerColor = WakeBlue, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text("Aplicar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                else -> {
+                    Button(
+                        onClick = { onBuyTheme(theme) },
+                        enabled = points >= theme.price,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CleanText,
+                            contentColor = CleanBg,
+                            disabledContainerColor = CleanSurfaceVariant,
+                            disabledContentColor = CleanTextDim
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text("${theme.price} 🪙", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ShopSection(
+    points: Int,
+    ownedItemIds: Set<String>,
+    profileManager: ProfileManager,
+    themeManager: ThemeManager,
+    equippedAvatarId: String,
+    isLoadingAd: Boolean,
+    onWatchRewardedAd: () -> Unit,
+    onBuyItem: (ShopItem) -> Unit,
+    onBuyAvatar: (ProfileItem) -> Unit,
+    onEquipAvatar: (String) -> Unit,
+    onBuyTheme: (AppTheme) -> Unit
+) {
+    var selectedCategory by remember { mutableStateOf(ShopCategory.ALL) }
+
+    val shopItems = remember {
+        listOf(
+            ShopItem("infinite_alarms", "Alarmas Infinitas", "Crea todas las alarmas que quieras sin límite de 4.", 500, "⏰"),
+            ShopItem("extra_rounds", "Rondas Extra", "Amplía el límite de rondas por alarma hasta 10.", 400, "🔁"),
+            ShopItem("extra_colors", "Colores Desbloqueados", "Desbloquea toda la paleta de colores de alarma.", 300, "🎨")
+        )
+    }
+
+    val totalCatalogItems = shopItems.size + ProfileCatalog.avatars.size + ThemeCatalog.all.size
+    val unlockedCatalogItems = shopItems.count { it.id in ownedItemIds } +
+            ProfileCatalog.avatars.count { profileManager.isUnlocked(it.id) } +
+            ThemeCatalog.all.count { themeManager.isUnlocked(it.id) }
+    val collectionFraction = if (totalCatalogItems > 0) {
+        (unlockedCatalogItems.toFloat() / totalCatalogItems).coerceIn(0f, 1f)
+    } else 0f
+
+    val activeThemeId = themeManager.getActive().id
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
+        contentPadding = PaddingValues(top = 20.dp, bottom = 100.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item(key = "shop_header") {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Tienda",
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = OnBgText,
+                        letterSpacing = (-0.5).sp
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(CleanSurface)
+                            .border(1.dp, CleanSurfaceVariant, RoundedCornerShape(50))
+                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = "🪙  $points",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CleanText
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(CleanSurface.copy(alpha = 0.88f))
+                        .border(1.dp, CleanSurfaceVariant, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Colección desbloqueada",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = CleanTextDim
+                            )
+                            Text(
+                                text = "$unlockedCatalogItems / $totalCatalogItems",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CleanText
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(7.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(CleanSurfaceVariant)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(collectionFraction)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(WakeBlue)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(ShopCategory.entries, key = { it.name }) { cat ->
+                        val selected = selectedCategory == cat
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (selected) CleanText else CleanSurface)
+                                .border(
+                                    1.dp,
+                                    if (selected) CleanText else CleanSurfaceVariant,
+                                    RoundedCornerShape(50)
+                                )
+                                .clickable { selectedCategory = cat }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = "${cat.emoji} ${cat.title}",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (selected) CleanBg else CleanText
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (selectedCategory == ShopCategory.ALL || selectedCategory == ShopCategory.UPGRADES) {
+            item(key = "upgrades_banner") {
+                ShopSectionBanner(
+                    title = "Mejoras",
+                    emoji = "⚡",
+                    countText = "${shopItems.count { it.id in ownedItemIds }}/${shopItems.size}"
+                )
+            }
+            item(key = "daily_ad_card") {
+                ShopAdCard(isLoadingAd = isLoadingAd, onWatchRewardedAd = onWatchRewardedAd)
+            }
+            items(shopItems, key = { "upgrade_${it.id}" }) { item ->
+                ShopUpgradeCard(
+                    item = item,
+                    isOwned = item.id in ownedItemIds,
+                    points = points,
+                    onBuyItem = onBuyItem
+                )
+            }
+        }
+
+        if (selectedCategory == ShopCategory.ALL || selectedCategory == ShopCategory.AVATARS) {
+            item(key = "avatars_banner") {
+                ShopSectionBanner(
+                    title = "Avatares",
+                    emoji = "🖼️",
+                    countText = "${ProfileCatalog.avatars.count { profileManager.isUnlocked(it.id) }}/${ProfileCatalog.avatars.size}"
+                )
+            }
+            items(ProfileCatalog.avatars, key = { "avatar_${it.id}" }) { avatar ->
+                ShopAvatarCard(
+                    avatar = avatar,
+                    unlocked = profileManager.isUnlocked(avatar.id),
+                    isEquipped = equippedAvatarId == avatar.id,
+                    points = points,
+                    onBuyAvatar = onBuyAvatar,
+                    onEquipAvatar = onEquipAvatar
+                )
+            }
+        }
+
+        if (selectedCategory == ShopCategory.ALL || selectedCategory == ShopCategory.THEMES) {
+            item(key = "themes_banner") {
+                ShopSectionBanner(
+                    title = "Temas",
+                    emoji = "🎨",
+                    countText = "${ThemeCatalog.all.count { themeManager.isUnlocked(it.id) }}/${ThemeCatalog.all.size}"
+                )
+            }
+            items(ThemeCatalog.all, key = { "theme_${it.id}" }) { theme ->
+                ShopThemeCard(
+                    theme = theme,
+                    unlocked = themeManager.isUnlocked(theme.id),
+                    isActive = activeThemeId == theme.id,
+                    points = points,
+                    onApplyTheme = { chosen ->
+                        themeManager.setActive(chosen.id)
+                        AppPalette.applyTheme(chosen)
+                    },
+                    onBuyTheme = onBuyTheme
+                )
             }
         }
     }

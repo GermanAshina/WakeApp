@@ -1,3 +1,4 @@
+// SettingsPersonalizationScreen.kt
 package com.german.wakeapp
 
 import android.app.AppOpsManager
@@ -28,7 +29,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 
-// Función para comprobar el permiso de uso (Anti-Desinstalación)
 fun hasUsageStatsPermission(context: Context): Boolean {
     val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
     val mode = appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
@@ -40,12 +40,12 @@ fun SettingsPersonalizationScreen(
     settingsManager: SettingsManager,
     profileManager: ProfileManager,
     streakManager: StreakManager,
-    onClose: () -> Unit
+    onNavigateToShop: (() -> Unit)? = null,
+    onClose: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val themeManager = remember { ThemeManager(context) }
 
-    // Estados locales para que los cambios sean instantáneos
     var hasUsagePermission by remember { mutableStateOf(hasUsageStatsPermission(context)) }
     val isLightMode = AppPalette.isLight
     var currentLanguage by remember { mutableStateOf(settingsManager.getLanguage()) }
@@ -53,12 +53,10 @@ fun SettingsPersonalizationScreen(
     var soundType by remember { mutableStateOf(settingsManager.getDefaultSoundType()) }
     var confirmDelete by remember { mutableStateOf(settingsManager.isConfirmDeleteEnabled()) }
 
-    // Diálogos
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showSoundDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
 
-    // Observador del ciclo de vida para el permiso
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -68,32 +66,29 @@ fun SettingsPersonalizationScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Forzamos el fondo sólido según el modo
     Column(modifier = Modifier.fillMaxSize().background(CleanBg)) {
-        // CABECERA
         Row(
-            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier.size(40.dp).clip(CircleShape).background(CleanSurface).border(1.dp, CleanSurfaceVariant, CircleShape).clickable { onClose() },
-                contentAlignment = Alignment.Center
-            ) { Text("←", fontSize = 18.sp, color = CleanText) }
-            Spacer(modifier = Modifier.width(12.dp))
-            Text("Ajustes y Personalización", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = CleanText)
+            if (onClose != null) {
+                Box(
+                    modifier = Modifier.size(38.dp).clip(CircleShape).background(CleanSurface).border(1.dp, CleanSurfaceVariant, CircleShape).clickable { onClose() },
+                    contentAlignment = Alignment.Center
+                ) { Text("←", fontSize = 18.sp, color = CleanText) }
+                Spacer(modifier = Modifier.width(12.dp))
+            }
+            Text("Ajustes", fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = CleanText)
         }
-        HorizontalDivider(color = CleanSurfaceVariant.copy(alpha = 0.6f))
 
-        Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)) {
+        Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
 
-            // --- RECUADRO SUPERIOR: CUENTA, PRO, ANTI-DESINSTALACIÓN ---
             Card(
                 colors = CardDefaults.cardColors(containerColor = CleanSurface),
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier.fillMaxWidth().border(1.dp, CleanSurfaceVariant, RoundedCornerShape(20.dp))
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
-                    // 1. Tu Cuenta
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(modifier = Modifier.size(50.dp).clip(CircleShape).background(WakeBlue.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
                             Text(profileManager.getName().take(1).uppercase().ifBlank { "U" }, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = WakeBlue)
@@ -107,7 +102,6 @@ fun SettingsPersonalizationScreen(
 
                     Spacer(modifier = Modifier.height(20.dp))
 
-                    // 2. WakeApp Pro (Sutil)
                     Row(
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CleanSurfaceVariant.copy(alpha = 0.5f)).clickable {
                             android.widget.Toast.makeText(context, "WakeApp Pro activado (Simulado)", android.widget.Toast.LENGTH_SHORT).show()
@@ -125,7 +119,6 @@ fun SettingsPersonalizationScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // 3. Protección Anti-Desinstalación
                     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Bloquear cierre forzado", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = CleanText)
@@ -148,13 +141,11 @@ fun SettingsPersonalizationScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // --- APARIENCIA ---
             Text("APARIENCIA", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = CleanTextDim, letterSpacing = 1.6.sp)
             Spacer(modifier = Modifier.height(10.dp))
 
             Card(colors = CardDefaults.cardColors(containerColor = CleanSurface), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().border(1.dp, CleanSurfaceVariant, RoundedCornerShape(16.dp))) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    // Modo Claro
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                             Text("Modo claro", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = CleanText)
@@ -172,7 +163,6 @@ fun SettingsPersonalizationScreen(
 
                     HorizontalDivider(color = CleanSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 12.dp))
 
-                    // Idioma
                     Row(modifier = Modifier.fillMaxWidth().clickable { showLanguageDialog = true }, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Idioma", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = CleanText)
@@ -183,7 +173,6 @@ fun SettingsPersonalizationScreen(
 
                     HorizontalDivider(color = CleanSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 12.dp))
 
-                    // Tema de la app
                     Row(modifier = Modifier.fillMaxWidth().clickable { showThemeDialog = true }, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Tema de la app", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = CleanText)
@@ -196,13 +185,11 @@ fun SettingsPersonalizationScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // --- AJUSTES GENERALES ---
             Text("GENERAL", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = CleanTextDim, letterSpacing = 1.6.sp)
             Spacer(modifier = Modifier.height(10.dp))
 
             Card(colors = CardDefaults.cardColors(containerColor = CleanSurface), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().border(1.dp, CleanSurfaceVariant, RoundedCornerShape(16.dp))) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    // Sonido por defecto
                     Row(modifier = Modifier.fillMaxWidth().clickable { showSoundDialog = true }, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Sonido por defecto", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = CleanText)
@@ -213,7 +200,6 @@ fun SettingsPersonalizationScreen(
 
                     HorizontalDivider(color = CleanSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 12.dp))
 
-                    // Confirmar borrado
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                             Text("Confirmar borrado", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = CleanText)
@@ -227,11 +213,10 @@ fun SettingsPersonalizationScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(36.dp))
+            Spacer(modifier = Modifier.height(80.dp))
         }
     }
 
-    // --- DIÁLOGOS ---
     if (showLanguageDialog) {
         AlertDialog(
             onDismissRequest = { showLanguageDialog = false }, containerColor = CleanSurface,
@@ -302,7 +287,14 @@ fun SettingsPersonalizationScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showThemeDialog = false }) { Text("Cerrar", color = WakeBlue, fontWeight = FontWeight.Bold) } }
+            confirmButton = {
+                if (onNavigateToShop != null) {
+                    TextButton(onClick = { showThemeDialog = false; onNavigateToShop() }) {
+                        Text("Ir a la Tienda", color = WakeBlue, fontWeight = FontWeight.Bold)
+                    }
+                }
+                TextButton(onClick = { showThemeDialog = false }) { Text("Cerrar", color = CleanTextDim, fontWeight = FontWeight.Bold) }
+            }
         )
     }
 }

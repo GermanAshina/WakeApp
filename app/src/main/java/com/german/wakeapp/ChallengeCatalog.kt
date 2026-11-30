@@ -15,7 +15,8 @@ object ChallengeCatalog {
     val all = listOf(
         ChallengeType("MATH", "Cálculo", "∑"),
         ChallengeType("TEXT", "Frase", "✎"),
-        ChallengeType("TRACING", "Delinear", "⌖")
+        ChallengeType("TRACING", "Delinear", "⌖"),
+        ChallengeType("QR_CODE", "Código QR", "▣")
     )
 
     fun byId(id: String): ChallengeType =
